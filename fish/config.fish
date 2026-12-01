@@ -8,8 +8,7 @@ podman completion fish | source
 # bind shortcut keys
 # bind \cq 'fzf_change_env'
 bind \cr 'fzf_command_history'
-bind \cq 'fzf_select_file'
-bind \ct 'fzf_fd_file'
+bind \cq 'fzf_menu'
 
 # bun
 set --export BUN_INSTALL "$HOME/.bun"

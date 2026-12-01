@@ -14,9 +14,16 @@ local function getChars()
 	end
 end
 
+local function getVimeMode()
+	return require("vime").mode().name
+end
+
 return {
 	"nvim-lualine/lualine.nvim",
 	event = "VeryLazy",
+	dependencies = {
+		"skanehira/vime.nvim",
+	},
 	opts = {
 		options = {
 			icons_enabled = true,
@@ -30,7 +37,7 @@ return {
 			ignore_focus = {},
 			always_divide_middle = true,
 			refresh = {
-				statusline = 5000,
+				statusline = 1000,
 				tabline = 5000,
 				winbar = 5000,
 			},
@@ -73,7 +80,7 @@ return {
 			lualine_c = {},
 			lualine_x = { "encoding", "fileformat", "filetype", "filesize" },
 			lualine_y = { getWords, getChars },
-			lualine_z = { "location", "progress", "mode" },
+			lualine_z = { "location", "progress", getVimeMode, "mode" },
 		},
 		inactive_sections = {
 			lualine_a = {},

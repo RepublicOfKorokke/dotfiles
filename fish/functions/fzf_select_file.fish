@@ -1,16 +1,12 @@
 function fzf_select_file
-    for cmd in gls fzf grealpath
-        if not type -q $cmd
-            echo "fzf_select_file: $cmd not found" >&2
-            commandline --function repaint
-            return 1
-        end
+    if not __fzf_require fzf_select_file gls fzf grealpath
+        return 1
     end
 
     # 入力中のパスから選ぶか、zoxide で起点を選ぶかを決める
     set -l direct_label 'direct (typed path)'
     set -l zoxide_label 'zoxide (select start dir)'
-    set -l mode (printf '%s\n' "$direct_label" "$zoxide_label" | fzf --prompt="start > ")
+    set -l mode (printf '%s\n' "$direct_label" "$zoxide_label" | fzf --prompt="(fzf select file) by > ")
 
     if test -z "$mode"
         commandline --function repaint
@@ -51,14 +47,17 @@ function fzf_select_file
     set -l current_dir $base_dir
 
     while true
-        set -l selected (gls --group-directories-first -aF "$current_dir" | fzf --prompt="Select > ")
+        set -lx __FZF_PREVIEW_BASE "$current_dir"
+        set -l selected (gls --group-directories-first -ap "$current_dir" |
+            fzf --prompt="Select > " \
+                --preview '__fzf_preview_path "$__FZF_PREVIEW_BASE"/{}')
 
         if test -z "$selected"
             commandline --function repaint
             return
         end
 
-        set -l clean_selected (string replace -r '[*/=>@|]$' '' -- "$selected")
+        set -l clean_selected (string replace -r '/$' '' -- "$selected")
         set -l target_path (path resolve "$current_dir/$clean_selected")
 
         # ディレクトリなら中へ潜る（"." は今いるディレクトリ自体の確定）

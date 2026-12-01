@@ -65,7 +65,7 @@ keymap("", "<C-h>", "^", noremap)
 keymap("", "<C-l>", "$", noremap)
 
 -- serach
-keymap("n", "<C-f>", "/", noremap)
+keymap("n", "<C-f>", "/\\V", noremap)
 keymap("x", "<C-f>", 'y/\\V<C-R>"<CR>', noremap)
 
 -- replace searched word

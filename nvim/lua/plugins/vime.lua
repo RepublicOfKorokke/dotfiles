@@ -1,6 +1,6 @@
 return {
 	"skanehira/vime.nvim",
-	event = "VeryLazy",
+	event = "InsertEnter",
 	config = function()
 		require("vime").setup({
 			keymaps = {

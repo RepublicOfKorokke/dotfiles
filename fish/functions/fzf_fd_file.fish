@@ -1,25 +1,38 @@
 function fzf_fd_file
-    for cmd in fd fzf grealpath
-        if not type -q $cmd
-            echo "fzf_fd_file: $cmd not found" >&2
-            commandline --function repaint
-            return 1
-        end
+    if not __fzf_require fzf_fd_file fd fzf grealpath
+        return 1
     end
 
-    # 隠しファイル・ignore 対象を含めるかを選ぶ
-    set -l default_label 'default (respect ignore)'
-    set -l all_label 'include hidden/ignored'
-    set -l scope (printf '%s\n' "$default_label" "$all_label" | fzf --prompt="fd scope > ")
+    # ファイル / ディレクトリと、隠しファイル・ignore 対象を含めるかを選ぶ
+    set -l file_default_label 'file (respect ignore)'
+    set -l file_all_label 'file (include hidden/ignored)'
+    set -l dir_default_label 'dir only (respect ignore)'
+    set -l dir_all_label 'dir only (include hidden/ignored)'
+    set -l mode (printf '%s\n' \
+        "$file_default_label" \
+        "$file_all_label" \
+        "$dir_default_label" \
+        "$dir_all_label" |
+        fzf --prompt="(fzf fd) mode > ")
 
-    if test -z "$scope"
+    if test -z "$mode"
         commandline --function repaint
         return
     end
 
     set -l fd_flags
-    if test "$scope" = "$all_label"
-        set fd_flags --no-ignore --hidden
+    set -l fd_type --type f
+    set -l trailing_slash 0
+    switch "$mode"
+        case "$file_all_label"
+            set fd_flags --no-ignore --hidden
+        case "$dir_default_label"
+            set fd_type --type d
+            set trailing_slash 1
+        case "$dir_all_label"
+            set fd_type --type d
+            set trailing_slash 1
+            set fd_flags --no-ignore --hidden
     end
 
     # 入力途中のパスがあれば、そのディレクトリを検索の起点にする
@@ -40,7 +53,8 @@ function fzf_fd_file
         end
     end
 
-    set -l selected (fd $fd_flags --type f . "$search_path" | fzf --prompt="Select > ")
+    set -l selected (fd $fd_flags $fd_type . "$search_path" |
+        fzf --prompt="Select > " --preview '__fzf_preview_path {}')
 
     if test -z "$selected"
         commandline --function repaint
@@ -48,6 +62,6 @@ function fzf_fd_file
     end
 
     set -l target_path (path resolve -- "$selected")
-    __fzf_insert_path "$prefix" "$base_dir" $path_like "$target_path"
+    __fzf_insert_path "$prefix" "$base_dir" $path_like "$target_path" $trailing_slash
     commandline --function repaint
 end

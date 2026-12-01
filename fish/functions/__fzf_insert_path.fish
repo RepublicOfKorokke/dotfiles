@@ -1,5 +1,5 @@
 # 選択したパスをプレフィックスと置換/挿入モードに従ってコマンドラインへ反映する
-function __fzf_insert_path --argument-names prefix base_dir path_like target_path
+function __fzf_insert_path --argument-names prefix base_dir path_like target_path trailing_slash
     # プレフィックスが入力済みならそのディレクトリ基準、なければ $PWD 基準
     set -l insert_base $PWD
     if test -n "$prefix"
@@ -18,6 +18,14 @@ function __fzf_insert_path --argument-names prefix base_dir path_like target_pat
     else if test -z "$prefix"
         # 起点ディレクトリ自体を選んだ場合でも何か挿入されるようにする
         set escaped_path "."
+    end
+
+    # ディレクトリ選択時は末尾に / を残す
+    if set -q trailing_slash
+        and test "$trailing_slash" = 1
+        and test -n "$escaped_path"
+        and not string match -q -- '*/' "$escaped_path"
+        set escaped_path "$escaped_path/"
     end
 
     if test "$path_like" = 1
