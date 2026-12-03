@@ -9,6 +9,7 @@ podman completion fish | source
 # bind \cq 'fzf_change_env'
 bind \cr 'fzf_command_history'
 bind \cq 'fzf_menu'
+bind \co edit_command_buffer
 
 # bun
 set --export BUN_INSTALL "$HOME/.bun"
