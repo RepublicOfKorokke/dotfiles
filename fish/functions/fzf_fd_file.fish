@@ -3,16 +3,12 @@ function fzf_fd_file
         return 1
     end
 
-    # ファイル / ディレクトリと、隠しファイル・ignore 対象を含めるかを選ぶ
-    set -l file_default_label 'file (respect ignore)'
-    set -l file_all_label 'file (include hidden/ignored)'
-    set -l dir_default_label 'dir only (respect ignore)'
-    set -l dir_all_label 'dir only (include hidden/ignored)'
+    # 隠しファイル・ignore 対象を含めるかを選ぶ（file / dir の別なく両方検索する）
+    set -l respect_ignore_label 'respect ignore'
+    set -l include_all_label 'include hidden/ignored'
     set -l mode (printf '%s\n' \
-        "$file_default_label" \
-        "$file_all_label" \
-        "$dir_default_label" \
-        "$dir_all_label" |
+        "$respect_ignore_label" \
+        "$include_all_label" |
         fzf --prompt="(fzf fd) mode > ")
 
     if test -z "$mode"
@@ -21,18 +17,8 @@ function fzf_fd_file
     end
 
     set -l fd_flags
-    set -l fd_type --type f
-    set -l trailing_slash 0
-    switch "$mode"
-        case "$file_all_label"
-            set fd_flags --no-ignore --hidden
-        case "$dir_default_label"
-            set fd_type --type d
-            set trailing_slash 1
-        case "$dir_all_label"
-            set fd_type --type d
-            set trailing_slash 1
-            set fd_flags --no-ignore --hidden
+    if test "$mode" = "$include_all_label"
+        set fd_flags --no-ignore --hidden
     end
 
     # 入力途中のパスがあれば、そのディレクトリを検索の起点にする
@@ -53,12 +39,18 @@ function fzf_fd_file
         end
     end
 
-    set -l selected (fd $fd_flags $fd_type . "$search_path" |
+    set -l selected (fd $fd_flags . "$search_path" |
         fzf --prompt="Select > " --preview '__fzf_preview_path {}')
 
     if test -z "$selected"
         commandline --function repaint
         return
+    end
+
+    # ディレクトリを選んだ場合は末尾に / を付ける
+    set -l trailing_slash 0
+    if test -d "$selected"
+        set trailing_slash 1
     end
 
     set -l target_path (path resolve -- "$selected")

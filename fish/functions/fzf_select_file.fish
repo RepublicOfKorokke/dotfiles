@@ -66,7 +66,13 @@ function fzf_select_file
             continue
         end
 
-        __fzf_insert_path "$prefix" "$base_dir" $path_like "$target_path"
+        # 最終確定がディレクトリなら末尾に / を付ける
+        set -l trailing_slash 0
+        if test -d "$target_path"
+            set trailing_slash 1
+        end
+
+        __fzf_insert_path "$prefix" "$base_dir" $path_like "$target_path" $trailing_slash
         commandline --function repaint
         break
     end
