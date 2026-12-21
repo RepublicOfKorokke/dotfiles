@@ -1,0 +1,297 @@
+#!/usr/bin/env bash
+# websearch — minimal Firecrawl wrapper used only by the Dejima "searcher" subagent.
+# Read-only: calls only fixed Firecrawl endpoints (/v2/search, /v2/scrape) and
+# writes no files. Uses Firecrawl's free keyless tier when FIRECRAWL_API_KEY is
+# unset; when set, the key is passed to curl via stdin config instead of argv.
+set -euo pipefail
+
+API_BASE="https://api.firecrawl.dev"
+SNIPPET_CHARS=300
+EXTRACT_CHARS=4000
+CURL_TIMEOUT=45
+SEARCH_LIMIT_DEFAULT=5
+SEARCH_LIMIT_MAX=10
+
+usage() {
+  cat <<'EOF'
+Usage:
+  websearch search "<query>" [options]
+      -n, --max-results N     Results to request (1-10, default 5)
+      --news                  Also include news results
+      --time-range RANGE      day | week | month | year
+      --japan                 Prefer Japan results (country=JP)
+
+  websearch extract "<url>"
+      Fetch a public http(s) page and print its main content as Markdown
+      (truncated to about 4000 characters).
+
+Environment:
+  FIRECRAWL_API_KEY           Optional. Keyless tier is used when unset.
+
+Output note:
+  Every search/extract output begins with the current local date and time.
+EOF
+}
+
+die() {
+  printf 'websearch: %s\n' "$*" >&2
+  exit 1
+}
+
+timestamp_line() {
+  printf 'Current date/time (local): %s\n' "$(date '+%Y-%m-%d %H:%M %Z (%a)')"
+}
+
+api_post() {
+  local path="$1"
+  local payload="$2"
+  local url="${API_BASE}${path}"
+  local resp status body msg
+
+  if [[ -n "${FIRECRAWL_API_KEY:-}" ]]; then
+    [[ "$FIRECRAWL_API_KEY" =~ ^[A-Za-z0-9._-]+$ ]] \
+      || die "FIRECRAWL_API_KEY contains unexpected characters"
+    resp=$(printf 'header = "Authorization: Bearer %s"\n' "$FIRECRAWL_API_KEY" \
+      | curl -sS --max-time "$CURL_TIMEOUT" -K - \
+          -X POST "$url" \
+          -H 'Content-Type: application/json' \
+          -H 'Accept: application/json' \
+          -d "$payload" \
+          -w $'\n%{http_code}') \
+      || die "network error talking to ${url}"
+  else
+    resp=$(curl -sS --max-time "$CURL_TIMEOUT" \
+      -X POST "$url" \
+      -H 'Content-Type: application/json' \
+      -H 'Accept: application/json' \
+      -d "$payload" \
+      -w $'\n%{http_code}') \
+      || die "network error talking to ${url}"
+  fi
+
+  status="${resp##*$'\n'}"
+  body="${resp%$'\n'*}"
+
+  case "$status" in
+    2??)
+      printf '%s' "$body"
+      ;;
+    *)
+      msg=$(printf '%s' "$body" | jq -r \
+        '(.error // .message // empty) | if type == "string" then . else tojson end' \
+        2>/dev/null || true)
+      if [[ -z "$msg" ]]; then
+        msg=$(printf '%s' "$body" | head -c 300)
+      fi
+      if [[ "$status" == "429" ]]; then
+        printf 'Firecrawl rate limit exceeded (HTTP 429): %s\n' "$msg" >&2
+        printf 'Hint: wait for the keyless daily limit to reset, or set FIRECRAWL_API_KEY (free key: https://www.firecrawl.dev/).\n' >&2
+      else
+        printf 'Firecrawl API error (HTTP %s): %s\n' "$status" "$msg" >&2
+      fi
+      exit 1
+      ;;
+  esac
+}
+
+cmd_search() {
+  local max_results="$SEARCH_LIMIT_DEFAULT"
+  local include_news=0
+  local country=""
+  local tbs=""
+  local time_range=""
+  local query=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -n|--max-results)
+        [[ $# -ge 2 ]] || die "--max-results requires a value"
+        max_results="$2"
+        shift 2
+        ;;
+      --max-results=*)
+        max_results="${1#*=}"
+        shift
+        ;;
+      --news)
+        include_news=1
+        shift
+        ;;
+      --time-range)
+        [[ $# -ge 2 ]] || die "--time-range requires a value"
+        time_range="$2"
+        shift 2
+        ;;
+      --time-range=*)
+        time_range="${1#*=}"
+        shift
+        ;;
+      --japan)
+        country="JP"
+        shift
+        ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      --)
+        shift
+        while [[ $# -gt 0 ]]; do
+          if [[ -z "$query" ]]; then query="$1"; else query="$query $1"; fi
+          shift
+        done
+        ;;
+      -*)
+        die "unknown option for search: $1 (see --help)"
+        ;;
+      *)
+        if [[ -z "$query" ]]; then query="$1"; else query="$query $1"; fi
+        shift
+        ;;
+    esac
+  done
+
+  [[ -n "$query" ]] || die "missing search query"
+  [[ "$max_results" =~ ^[0-9]+$ ]] \
+    || die "--max-results must be an integer (1-${SEARCH_LIMIT_MAX})"
+  if (( max_results < 1 || max_results > SEARCH_LIMIT_MAX )); then
+    die "--max-results must be between 1 and ${SEARCH_LIMIT_MAX}"
+  fi
+
+  if [[ -n "$time_range" ]]; then
+    local range_lc
+    range_lc=$(printf '%s' "$time_range" | tr '[:upper:]' '[:lower:]')
+    case "$range_lc" in
+      day|d)   tbs="qdr:d" ;;
+      week|w)  tbs="qdr:w" ;;
+      month|m) tbs="qdr:m" ;;
+      year|y)  tbs="qdr:y" ;;
+      *) die "--time-range must be one of: day, week, month, year" ;;
+    esac
+  fi
+
+  local payload
+  payload=$(jq -n \
+    --arg query "$query" \
+    --argjson limit "$max_results" \
+    --argjson news "$include_news" \
+    --arg country "$country" \
+    --arg tbs "$tbs" \
+    --argjson snippet_chars "$SNIPPET_CHARS" '
+      {
+        query: $query,
+        limit: $limit,
+        highlights: { maxCharacters: $snippet_chars },
+        sources: (if $news == 1 then ["web", "news"] else ["web"] end)
+      }
+      + (if $country != "" then { country: $country } else {} end)
+      + (if $tbs != "" then { tbs: $tbs } else {} end)
+    ')
+
+  local body output
+  body=$(api_post "/v2/search" "$payload")
+  output=$(printf '%s' "$body" | jq -r --argjson max_chars "$SNIPPET_CHARS" '
+    ([ (.data.web // [])[]
+       | { title: (.title // "(no title)"), url: (.url // ""), date: null,
+           snippet: (.description // "") } ]
+     + [ (.data.news // [])[]
+       | { title: (.title // "(no title)"), url: (.url // ""),
+           date: (.date // null), snippet: (.snippet // .description // "") } ]) as $items
+    | if ($items | length) == 0 then
+        "No results found."
+      else
+        $items | to_entries[]
+        | .key as $i | .value
+        | "\($i + 1). \(.title)\n   URL: \(.url)"
+          + (if .date != null and .date != "" then "\n   Date: \(.date)" else "" end)
+          + "\n   " + ((.snippet // "")
+              | gsub("!\\[[^\\]]*\\]\\([^)]*\\)"; "")
+              | gsub("\\[(?<t>[^\\]]*)\\]\\([^)]*\\)"; "\(.t)")
+              | gsub("\\s+"; " ")
+              | .[0:$max_chars])
+      end
+  ') || die "unexpected response from Firecrawl search"
+  timestamp_line
+  printf '%s\n' "$output"
+}
+
+cmd_extract() {
+  local url=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      -*)
+        die "unknown option for extract: $1 (see --help)"
+        ;;
+      *)
+        [[ -z "$url" ]] || die "extract takes exactly one URL"
+        url="$1"
+        shift
+        ;;
+    esac
+  done
+
+  [[ -n "$url" ]] || die "missing URL for extract"
+  case "$url" in
+    http://*|https://*) ;;
+    *) die "extract only accepts http:// or https:// URLs" ;;
+  esac
+  if printf '%s' "$url" | LC_ALL=C grep -q '[[:space:][:cntrl:]]'; then
+    die "URL contains whitespace or control characters"
+  fi
+
+  local payload
+  payload=$(jq -n --arg url "$url" --argjson timeout 40000 '{
+    url: $url,
+    formats: ["markdown"],
+    onlyMainContent: true,
+    storeInCache: false,
+    timeout: $timeout
+  }')
+
+  local body
+  body=$(api_post "/v2/scrape" "$payload")
+  if ! printf '%s' "$body" | jq -e '.success != false' >/dev/null 2>&1; then
+    local err
+    err=$(printf '%s' "$body" | jq -r '.error // "scrape failed"' 2>/dev/null || true)
+    die "scrape failed: ${err:-unknown error}"
+  fi
+
+  local content
+  content=$(printf '%s' "$body" | jq -r '.data.markdown // empty') \
+    || die "unexpected response from Firecrawl extract"
+  if [[ -z "$content" ]]; then
+    printf 'No readable content extracted from %s\n' "$url"
+    exit 0
+  fi
+
+  local len=${#content}
+  timestamp_line
+  printf '# %s\n\n' "$url"
+  if (( len > EXTRACT_CHARS )); then
+    printf '%s\n' "${content:0:$EXTRACT_CHARS}"
+    printf '\n… (truncated: %d of %d characters)\n' "$EXTRACT_CHARS" "$len"
+  else
+    printf '%s\n' "$content"
+  fi
+}
+
+main() {
+  [[ $# -ge 1 ]] || { usage >&2; exit 2; }
+  local cmd="$1"
+  shift
+  case "$cmd" in
+    search)        cmd_search "$@" ;;
+    extract)       cmd_extract "$@" ;;
+    -h|--help)     usage ;;
+    *)             usage >&2; exit 2 ;;
+  esac
+}
+
+command -v jq >/dev/null 2>&1 || die "jq is required"
+command -v curl >/dev/null 2>&1 || die "curl is required"
+main "$@"
