@@ -1,12 +1,11 @@
 # 入力途中のトークンから探索開始位置と挿入方法を求める
-# 出力（1行ずつ、string escape 済み）: path_like, prefix, base_dir
+# 出力（1行ずつ、string escape 済み）: path_like, base_dir
 #
 # path_like が 1 のときは、選択結果でトークン全体を置換する
 # （カーソル以降の文字列は破棄される）
 #
 # 判定と解決はクォート・エスケープを解いた文字列で行う
 # （'hoge/ "my dir/ my\ dir/ でもパスとして認識する）
-# prefix は挿入に使うため生のまま出力する
 function __fzf_path_context
     set -l current_token (commandline -t)
     set -l path_like 0
@@ -61,6 +60,5 @@ function __fzf_path_context
     end
 
     printf '%s\n' $path_like
-    string escape -- "$prefix"
     string escape -- "$base_dir"
 end

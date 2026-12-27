@@ -1,5 +1,5 @@
 function fzf_fd_file
-    if not __fzf_require fzf_fd_file fd fzf grealpath
+    if not __fzf_require fzf_fd_file fd fzf
         return 1
     end
 
@@ -24,8 +24,7 @@ function fzf_fd_file
     # 入力途中のパスがあれば、そのディレクトリを検索の起点にする
     set -l context (__fzf_path_context)
     set -l path_like $context[1]
-    set -l prefix (string unescape -- $context[2])
-    set -l base_dir (string unescape -- $context[3])
+    set -l base_dir (string unescape -- $context[2])
 
     # カレントディレクトリ配下なら相対パス、そうでなければ絶対パスで表示する
     set -l search_path $base_dir
@@ -54,6 +53,6 @@ function fzf_fd_file
     end
 
     set -l target_path (path resolve -- "$selected")
-    __fzf_insert_path "$prefix" "$base_dir" $path_like "$target_path" $trailing_slash
+    __fzf_insert_path $path_like "$target_path" $trailing_slash
     commandline --function repaint
 end

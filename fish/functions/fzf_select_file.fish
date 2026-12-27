@@ -1,5 +1,5 @@
 function fzf_select_file
-    if not __fzf_require fzf_select_file gls fzf grealpath
+    if not __fzf_require fzf_select_file gls fzf
         return 1
     end
 
@@ -14,7 +14,6 @@ function fzf_select_file
     end
 
     set -l path_like 0
-    set -l prefix ""
     set -l base_dir $PWD
 
     if test "$mode" = "$zoxide_label"
@@ -40,8 +39,7 @@ function fzf_select_file
         # 入力途中のパスがあれば、そのディレクトリを探索の起点にする
         set -l context (__fzf_path_context)
         set path_like $context[1]
-        set prefix (string unescape -- $context[2])
-        set base_dir (string unescape -- $context[3])
+        set base_dir (string unescape -- $context[2])
     end
 
     set -l current_dir $base_dir
@@ -72,7 +70,7 @@ function fzf_select_file
             set trailing_slash 1
         end
 
-        __fzf_insert_path "$prefix" "$base_dir" $path_like "$target_path" $trailing_slash
+        __fzf_insert_path $path_like "$target_path" $trailing_slash
         commandline --function repaint
         break
     end
